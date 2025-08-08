@@ -1,0 +1,58 @@
+blueprint:
+  name: Solar-Based EV Charging Current
+  description: Adjust EV charger current based on solar production
+  domain: automation
+  input:
+    solar_sensor:
+      name: Solar Production Sensor
+      selector:
+        entity:
+          domain: sensor
+    charger_entity:
+      name: EV Charger Entity
+      selector:
+        entity:
+          domain: switch
+    max_current:
+      name: Maximum Charging Current (Amps)
+      default: 32
+      selector:
+        number:
+          min: 6
+          max: 32
+          unit_of_measurement: amps
+    min_current:
+      name: Minimum Charging Current (Amps)
+      default: 6
+      selector:
+        number:
+          min: 6
+          max: 32
+          unit_of_measurement: amps
+
+trigger:
+  - platform: time_pattern
+    minutes: "/5"  # Check every 5 minutes
+
+condition:
+  - condition: state
+    entity_id: !input charger_entity
+    state: "on"
+
+action:
+  - variables:
+      solar_kw: "{{ states(!input solar_sensor) | float }}"
+      available_amps: "{{ (solar_kw * 1000 / 230) | round(0) }}"  # Assuming 230V
+      charge_amps: >
+        {% set amps = available_amps %}
+        {% if amps < min_current %}
+          {{ min_current }}
+        {% elif amps > max_current %}
+          {{ max_current }}
+        {% else %}
+          {{ amps }}
+        {% endif %}
+  - service: ev_charger.set_current
+    data:
+      entity_id: !input charger_entity
+      current: "{{ charge_amps }}"
