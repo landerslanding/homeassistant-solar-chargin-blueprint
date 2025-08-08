@@ -47,22 +47,25 @@ trigger:
   - platform: time_pattern
     minutes: "/5"
 
+
 action:
   - variables:
-      solar_kw: "{{ states(!input solar_sensor) | float(0) }}"
-      consumption_kw: "{{ states(!input consumption_sensor) | float(0) }}"
+      solar_entity: !input solar_sensor
+      consumption_entity: !input consumption_sensor
+      voltage: !input voltage
+      min_current: !input min_current
+      max_current: !input max_current
+      solar_kw: "{{ states(solar_entity) | float(0) }}"
+      consumption_kw: "{{ states(consumption_entity) | float(0) }}"
       surplus_kw: "{{ solar_kw - consumption_kw }}"
       available_amps: "{{ (surplus_kw * 1000 / voltage) | round(0) }}"
       charge_amps: >
-        {% set amps = available_amps %}
-        {% set min = !input min_current %}
-        {% set max = !input max_current %}
-        {% if amps < min %}
-          {{ min }}
-        {% elif amps > max %}
-          {{ max }}
+        {% if available_amps < min_current %}
+          {{ min_current }}
+        {% elif available_amps > max_current %}
+          {{ max_current }}
         {% else %}
-          {{ amps }}
+          {{ available_amps }}
         {% endif %}
   - service: mqtt.publish
     data:
