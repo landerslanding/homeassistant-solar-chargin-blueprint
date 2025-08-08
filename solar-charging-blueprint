@@ -1,6 +1,6 @@
 blueprint:
-  name: Solar-Based EV Charging Current
-  description: Adjust EV charger current based on solar production
+  name: Solar Surplus EV Charging via MQTT
+  description: Adjust EV charger current based on solar surplus using MQTT
   domain: automation
   input:
     solar_sensor:
@@ -8,11 +8,16 @@ blueprint:
       selector:
         entity:
           domain: sensor
-    charger_entity:
-      name: EV Charger Entity
+    consumption_sensor:
+      name: Home Consumption Sensor
       selector:
         entity:
-          domain: switch
+          domain: sensor
+    mqtt_topic:
+      name: MQTT Topic for Charger Current
+      default: "solarassistant/evcharger/set_current"
+      selector:
+        text:
     max_current:
       name: Maximum Charging Current (Amps)
       default: 32
@@ -29,30 +34,38 @@ blueprint:
           min: 6
           max: 32
           unit_of_measurement: amps
+    voltage:
+      name: System Voltage
+      default: 230
+      selector:
+        number:
+          min: 100
+          max: 250
+          unit_of_measurement: V
 
 trigger:
   - platform: time_pattern
-    minutes: "/5"  # Check every 5 minutes
-
-condition:
-  - condition: state
-    entity_id: !input charger_entity
-    state: "on"
+    minutes: "/5"
 
 action:
   - variables:
-      solar_kw: "{{ states(!input solar_sensor) | float }}"
-      available_amps: "{{ (solar_kw * 1000 / 230) | round(0) }}"  # Assuming 230V
+      solar_kw: "{{ states(!input solar_sensor) | float(0) }}"
+      consumption_kw: "{{ states(!input consumption_sensor) | float(0) }}"
+      surplus_kw: "{{ solar_kw - consumption_kw }}"
+      available_amps: "{{ (surplus_kw * 1000 / voltage) | round(0) }}"
       charge_amps: >
         {% set amps = available_amps %}
-        {% if amps < min_current %}
-          {{ min_current }}
-        {% elif amps > max_current %}
-          {{ max_current }}
+        {% set min = !input min_current %}
+        {% set max = !input max_current %}
+        {% if amps < min %}
+          {{ min }}
+        {% elif amps > max %}
+          {{ max }}
         {% else %}
           {{ amps }}
         {% endif %}
-  - service: ev_charger.set_current
+  - service: mqtt.publish
     data:
-      entity_id: !input charger_entity
-      current: "{{ charge_amps }}"
+      topic: !input mqtt_topic
+      payload: "{{ charge_amps }}"
+      qos: 0
